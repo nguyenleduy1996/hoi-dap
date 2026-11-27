@@ -16,6 +16,9 @@
       <label for="name">Tên của bạn <span style="font-weight:400;color:var(--muted)">(không bắt buộc)</span></label>
       <input id="name" maxlength="50" placeholder="Ẩn danh">
 
+      <label>Bạn muốn hỏi ai?</label>
+      <div class="people" id="people" role="radiogroup"></div>
+
       <label for="text">Câu hỏi</label>
       <textarea id="text" maxlength="500" required placeholder="Nhập câu hỏi..."></textarea>
       <div class="counter"><span id="count">0</span>/500</div>
@@ -39,10 +42,31 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { firebaseConfig } from "./firebase-config.js";
+    import { PEOPLE, ANYONE } from "./people.js";
 
     const db = getFirestore(initializeApp(firebaseConfig));
 
     const $ = (id) => document.getElementById(id);
+
+    // Danh sách chọn người trả lời
+    let selectedTo = "";
+    for (const p of [ANYONE, ...PEOPLE]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "person" + (p.id === selectedTo ? " selected" : "");
+      b.setAttribute("role", "radio");
+      b.style.setProperty("--pc", p.color);
+      b.innerHTML = `<span class="avatar" style="background:${p.bg}">${p.icon}</span>
+        <span><div class="nm"></div><div class="tt"></div></span>`;
+      b.querySelector(".nm").textContent = p.name;
+      b.querySelector(".tt").textContent = p.title;
+      b.onclick = () => {
+        selectedTo = p.id;
+        document.querySelectorAll(".person").forEach((x) => x.classList.remove("selected"));
+        b.classList.add("selected");
+      };
+      $("people").append(b);
+    }
     const form = $("form"), text = $("text"), nameEl = $("name"), msg = $("msg"), btn = $("submit");
 
     // QR code trỏ tới chính trang này
@@ -74,6 +98,7 @@
         await addDoc(collection(db, "questions"), {
           text: q,
           name,
+          to: selectedTo,
           answered: false,
           createdAt: serverTimestamp(),
         });

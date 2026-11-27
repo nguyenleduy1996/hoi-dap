@@ -40,6 +40,8 @@
         <button data-filter="pending" class="active">Chưa trả lời</button>
         <button data-filter="answered">Đã trả lời</button>
         <button data-filter="all">Tất cả</button>
+        <span class="spacer"></span>
+        <select id="personFilter" aria-label="Lọc theo người trả lời"></select>
       </div>
       <div id="list"></div>
     </section>
@@ -57,6 +59,7 @@
     import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import { getFirestore, collection, query, orderBy, onSnapshot, doc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { firebaseConfig } from "./firebase-config.js";
+    import { PEOPLE, ANYONE, findPerson } from "./people.js";
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
@@ -65,7 +68,24 @@
 
     let questions = [];
     let filter = "pending";
+    let personFilter = "*";
     let unsubscribe = null;
+
+    // Bộ lọc theo người trả lời (số trong ngoặc = câu chưa trả lời)
+    function renderPersonFilter() {
+      const sel = $("personFilter");
+      const opts = [{ id: "*", name: "Tất cả mọi người", icon: "👥" }, ANYONE, ...PEOPLE];
+      sel.replaceChildren(...opts.map((p) => {
+        const o = document.createElement("option");
+        o.value = p.id;
+        const n = p.id === "*" ? questions.filter((q) => !q.answered).length
+          : questions.filter((q) => !q.answered && (q.to || "") === p.id).length;
+        o.textContent = `${p.icon} ${p.name} (${n})`;
+        return o;
+      }));
+      sel.value = personFilter;
+    }
+    $("personFilter").onchange = (e) => { personFilter = e.target.value; render(); };
 
     // ---- Auth ----
     $("loginForm").addEventListener("submit", async (e) => {
@@ -105,8 +125,10 @@
 
     function render() {
       $("pending").textContent = questions.filter((q) => !q.answered).length;
+      renderPersonFilter();
       const items = questions.filter((q) =>
-        filter === "all" ? true : filter === "answered" ? q.answered : !q.answered);
+        (filter === "all" ? true : filter === "answered" ? q.answered : !q.answered) &&
+        (personFilter === "*" || (q.to || "") === personFilter));
 
       const list = $("list");
       list.replaceChildren();
@@ -117,6 +139,32 @@
       for (const q of items) {
         const el = document.createElement("div");
         el.className = "q" + (q.answered ? " answered" : "");
+
+        const who = findPerson(q.to || "");
+        el.style.borderLeftColor = q.answered ? "" : who.color;
+
+        // Chip người trả lời + chọn lại người trả lời
+        const head = document.createElement("div");
+        head.className = "row";
+        head.style.marginBottom = "8px";
+        const chip = document.createElement("span");
+        chip.className = "to-chip";
+        chip.style.color = who.color;
+        chip.innerHTML = `<span class="avatar sm" style="background:${who.bg}">${who.icon}</span><span></span>`;
+        chip.lastElementChild.textContent = "Gửi: " + who.name;
+        const reassign = document.createElement("select");
+        reassign.title = "Đổi người trả lời";
+        for (const p of [ANYONE, ...PEOPLE]) {
+          const o = document.createElement("option");
+          o.value = p.id;
+          o.textContent = `${p.icon} ${p.name}`;
+          reassign.append(o);
+        }
+        reassign.value = q.to || "";
+        reassign.onchange = () => updateDoc(doc(db, "questions", q.id), { to: reassign.value });
+        const sp = document.createElement("span");
+        sp.className = "spacer";
+        head.append(chip, sp, reassign);
 
         const p = document.createElement("p");
         p.className = "q-text";
@@ -141,7 +189,7 @@
         const spacer = document.createElement("span");
         spacer.className = "spacer";
         row.append(meta, spacer, toggle, del);
-        el.append(p, row);
+        el.append(head, p, row);
         list.append(el);
       }
     }

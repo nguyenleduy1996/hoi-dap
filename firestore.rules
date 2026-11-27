@@ -10,7 +10,9 @@ service cloud.firestore {
 
     match /questions/{id} {
       // Ai cũng gửi được câu hỏi, nhưng dữ liệu phải đúng định dạng
-      allow create: if request.resource.data.keys().hasOnly(['text', 'name', 'answered', 'createdAt'])
+      allow create: if request.resource.data.keys().hasOnly(['text', 'name', 'to', 'answered', 'createdAt'])
+        && request.resource.data.to is string
+        && request.resource.data.to.size() <= 30
         && request.resource.data.text is string
         && request.resource.data.text.size() > 0
         && request.resource.data.text.size() <= 500
