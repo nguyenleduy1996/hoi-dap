@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Đặt câu hỏi</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=3">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
@@ -41,8 +41,8 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-    import { firebaseConfig } from "./firebase-config.js";
-    import { PEOPLE, ANYONE } from "./people.js";
+    import { firebaseConfig } from "./firebase-config.js?v=3";
+    import { PEOPLE, ANYONE } from "./people.js?v=3";
 
     const db = getFirestore(initializeApp(firebaseConfig));
 
@@ -57,7 +57,7 @@
       b.setAttribute("role", "radio");
       b.style.setProperty("--pc", p.color);
       b.innerHTML = `<span class="avatar" style="background:${p.bg}">${p.icon}</span>
-        <span><div class="nm"></div><div class="tt"></div></span>`;
+        <span class="pinfo"><span class="nm"></span><span class="tt"></span></span><span class="check">✓</span>`;
       b.querySelector(".nm").textContent = p.name;
       b.querySelector(".tt").textContent = p.title;
       b.onclick = () => {
