@@ -1,10 +1,9 @@
-// 👉 Dán config Firebase của bạn vào đây (Firebase Console → Project settings → Your apps → Web app)
-// Các giá trị này là public, để trên GitHub không sao — bảo mật nằm ở firestore.rules.
+// Config Firebase (public, để trên GitHub không sao — bảo mật nằm ở Firestore Rules).
 export const firebaseConfig = {
-  apiKey: "PASTE_API_KEY",
-  authDomain: "PASTE_PROJECT_ID.firebaseapp.com",
-  projectId: "PASTE_PROJECT_ID",
-  storageBucket: "PASTE_PROJECT_ID.appspot.com",
-  messagingSenderId: "PASTE_SENDER_ID",
-  appId: "PASTE_APP_ID",
+  apiKey: "AIzaSyAYs1wEnYdiZr2qH8qHQqs-g9g8HCaJfQM",
+  authDomain: "gr-9-b96fb.firebaseapp.com",
+  projectId: "gr-9-b96fb",
+  storageBucket: "gr-9-b96fb.firebasestorage.app",
+  messagingSenderId: "1024866609139",
+  appId: "1:1024866609139:web:59c353afe79c104c26d486",
 };
