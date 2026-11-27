@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Đặt câu hỏi</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+  <main class="container">
+    <h1>Đặt câu hỏi</h1>
+    <p class="sub">Gửi câu hỏi của bạn, ban tổ chức sẽ nhận được ngay.</p>
+
+    <form id="form" class="card">
+      <label for="name">Tên của bạn <span style="font-weight:400;color:var(--muted)">(không bắt buộc)</span></label>
+      <input id="name" maxlength="50" placeholder="Ẩn danh">
+
+      <label for="text">Câu hỏi</label>
+      <textarea id="text" maxlength="500" required placeholder="Nhập câu hỏi..."></textarea>
+      <div class="counter"><span id="count">0</span>/500</div>
+
+      <div class="row" style="margin-top:8px">
+        <button type="submit" id="submit">Gửi câu hỏi</button>
+        <span class="spacer"></span>
+        <button type="button" class="ghost" id="toggleQr">Hiện mã QR</button>
+      </div>
+      <div id="msg" class="msg"></div>
+    </form>
+
+    <section id="qrCard" class="card qr-box hidden">
+      <p style="margin-top:0"><strong>Quét mã để mở trang này trên điện thoại</strong></p>
+      <div id="qr"></div>
+      <div class="qr-url" id="qrUrl"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { firebaseConfig } from "./firebase-config.js";
+
+    const db = getFirestore(initializeApp(firebaseConfig));
+
+    const $ = (id) => document.getElementById(id);
+    const form = $("form"), text = $("text"), nameEl = $("name"), msg = $("msg"), btn = $("submit");
+
+    // QR code trỏ tới chính trang này
+    const pageUrl = new URL("./", location.href).href;
+    $("qrUrl").textContent = pageUrl;
+    new QRCode($("qr"), { text: pageUrl, width: 220, height: 220 });
+    // Màn hình lớn (máy tính / máy chiếu) thì hiện QR luôn
+    if (window.matchMedia("(min-width: 900px)").matches) $("qrCard").classList.remove("hidden");
+    $("toggleQr").onclick = () => $("qrCard").classList.toggle("hidden");
+
+    text.addEventListener("input", () => ($("count").textContent = text.value.length));
+    nameEl.value = localStorage.getItem("qa-name") || "";
+
+    function show(type, content) {
+      msg.className = `msg show ${type}`;
+      msg.textContent = content;
+    }
+
+    let lastSent = 0;
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = text.value.trim();
+      const name = nameEl.value.trim();
+      if (!q) return show("err", "Bạn chưa nhập câu hỏi.");
+      if (Date.now() - lastSent < 5000) return show("err", "Bạn gửi nhanh quá, đợi vài giây nhé.");
+
+      btn.disabled = true;
+      try {
+        await addDoc(collection(db, "questions"), {
+          text: q,
+          name,
+          answered: false,
+          createdAt: serverTimestamp(),
+        });
+        lastSent = Date.now();
+        localStorage.setItem("qa-name", name);
+        text.value = "";
+        $("count").textContent = "0";
+        show("ok", "Đã gửi câu hỏi. Cảm ơn bạn!");
+      } catch (err) {
+        console.error(err);
+        show("err", "Gửi thất bại, thử lại sau nhé.");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

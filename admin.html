@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Admin – Câu hỏi</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+  <main class="container wide">
+    <!-- Đăng nhập -->
+    <section id="loginView" class="hidden">
+      <h1>Admin</h1>
+      <p class="sub">Đăng nhập để xem câu hỏi.</p>
+      <form id="loginForm" class="card" style="max-width:400px">
+        <label for="email">Email</label>
+        <input id="email" type="email" required autocomplete="username">
+        <label for="password">Mật khẩu</label>
+        <input id="password" type="password" required autocomplete="current-password">
+        <div style="margin-top:16px"><button type="submit">Đăng nhập</button></div>
+        <div id="loginMsg" class="msg err"></div>
+      </form>
+    </section>
+
+    <!-- Danh sách câu hỏi -->
+    <section id="adminView" class="hidden">
+      <div class="row" style="margin-bottom:16px">
+        <div>
+          <h1>Câu hỏi <span class="badge" id="pending">0</span></h1>
+          <p class="sub" style="margin:0" id="who"></p>
+        </div>
+        <span class="spacer"></span>
+        <button class="ghost" id="showQr">Chiếu mã QR</button>
+        <button class="ghost" id="logout">Đăng xuất</button>
+      </div>
+
+      <div class="tabs">
+        <button data-filter="pending" class="active">Chưa trả lời</button>
+        <button data-filter="answered">Đã trả lời</button>
+        <button data-filter="all">Tất cả</button>
+      </div>
+      <div id="list"></div>
+    </section>
+  </main>
+
+  <div id="qrModal" class="qr-modal hidden">
+    <h2>Quét mã để đặt câu hỏi</h2>
+    <div id="qrBig"></div>
+    <div class="qr-url" id="qrUrl"></div>
+    <p style="color:#aaa">Bấm vào bất kỳ đâu để đóng</p>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, query, orderBy, onSnapshot, doc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { firebaseConfig } from "./firebase-config.js";
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const $ = (id) => document.getElementById(id);
+
+    let questions = [];
+    let filter = "pending";
+    let unsubscribe = null;
+
+    // ---- Auth ----
+    $("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("loginMsg").classList.remove("show");
+      try {
+        await signInWithEmailAndPassword(auth, $("email").value, $("password").value);
+      } catch (err) {
+        $("loginMsg").textContent = "Sai email hoặc mật khẩu.";
+        $("loginMsg").classList.add("show");
+      }
+    });
+    $("logout").onclick = () => signOut(auth);
+
+    onAuthStateChanged(auth, (user) => {
+      $("loginView").classList.toggle("hidden", !!user);
+      $("adminView").classList.toggle("hidden", !user);
+      if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+      if (!user) return;
+
+      $("who").textContent = user.email;
+      const q = query(collection(db, "questions"), orderBy("createdAt", "desc"));
+      unsubscribe = onSnapshot(q, (snap) => {
+        questions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        render();
+      }, (err) => {
+        console.error(err);
+        $("list").innerHTML = `<div class="empty">Không có quyền đọc dữ liệu. Kiểm tra lại email admin trong firestore.rules.</div>`;
+      });
+    });
+
+    // ---- Render ----
+    function fmt(ts) {
+      if (!ts) return "vừa xong";
+      return ts.toDate().toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+    }
+
+    function render() {
+      $("pending").textContent = questions.filter((q) => !q.answered).length;
+      const items = questions.filter((q) =>
+        filter === "all" ? true : filter === "answered" ? q.answered : !q.answered);
+
+      const list = $("list");
+      list.replaceChildren();
+      if (!items.length) {
+        list.innerHTML = `<div class="empty">Chưa có câu hỏi nào.</div>`;
+        return;
+      }
+      for (const q of items) {
+        const el = document.createElement("div");
+        el.className = "q" + (q.answered ? " answered" : "");
+
+        const p = document.createElement("p");
+        p.className = "q-text";
+        p.textContent = q.text; // textContent để chống XSS
+
+        const row = document.createElement("div");
+        row.className = "row";
+        const meta = document.createElement("span");
+        meta.className = "q-meta";
+        meta.textContent = `${q.name || "Ẩn danh"} · ${fmt(q.createdAt)}`;
+
+        const toggle = document.createElement("button");
+        toggle.className = "ghost small";
+        toggle.textContent = q.answered ? "Đánh dấu chưa trả lời" : "✓ Đã trả lời";
+        toggle.onclick = () => updateDoc(doc(db, "questions", q.id), { answered: !q.answered });
+
+        const del = document.createElement("button");
+        del.className = "danger small";
+        del.textContent = "Xoá";
+        del.onclick = () => confirm("Xoá câu hỏi này?") && deleteDoc(doc(db, "questions", q.id));
+
+        const spacer = document.createElement("span");
+        spacer.className = "spacer";
+        row.append(meta, spacer, toggle, del);
+        el.append(p, row);
+        list.append(el);
+      }
+    }
+
+    document.querySelectorAll(".tabs button").forEach((b) => {
+      b.onclick = () => {
+        document.querySelectorAll(".tabs button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        filter = b.dataset.filter;
+        render();
+      };
+    });
+
+    // ---- QR chiếu màn hình ----
+    const askUrl = new URL("./", location.href).href;
+    $("qrUrl").textContent = askUrl;
+    let qrMade = false;
+    $("showQr").onclick = () => {
+      if (!qrMade) {
+        const size = Math.min(window.innerWidth, window.innerHeight) * 0.6;
+        new QRCode($("qrBig"), { text: askUrl, width: size, height: size });
+        qrMade = true;
+      }
+      $("qrModal").classList.remove("hidden");
+    };
+    $("qrModal").onclick = () => $("qrModal").classList.add("hidden");
+  </script>
+</body>
+</html>

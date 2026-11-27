@@ -1,0 +1,26 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 👉 Đổi thành email tài khoản admin của bạn
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == "ADMIN_EMAIL@example.com";
+    }
+
+    match /questions/{id} {
+      // Ai cũng gửi được câu hỏi, nhưng dữ liệu phải đúng định dạng
+      allow create: if request.resource.data.keys().hasOnly(['text', 'name', 'answered', 'createdAt'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 500
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 50
+        && request.resource.data.answered == false
+        && request.resource.data.createdAt == request.time;
+
+      // Chỉ admin được xem / sửa / xoá
+      allow read, update, delete: if isAdmin();
+    }
+  }
+}
