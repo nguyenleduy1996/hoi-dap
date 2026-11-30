@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Admin – Bình chọn lãnh đạo</title>
+  <link rel="stylesheet" href="style.css?v=4">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+  <main class="container wide">
+    <section id="loginView" class="hidden">
+      <h1>Admin bình chọn</h1>
+      <p class="sub">Đăng nhập bằng tài khoản admin.</p>
+      <form id="loginForm" class="card" style="max-width:400px">
+        <label for="email">Email</label>
+        <input id="email" type="email" required autocomplete="username">
+        <label for="password">Mật khẩu</label>
+        <input id="password" type="password" required autocomplete="current-password">
+        <div style="margin-top:16px"><button type="submit">Đăng nhập</button></div>
+        <div id="loginMsg" class="msg err"></div>
+      </form>
+    </section>
+
+    <section id="adminView" class="hidden">
+      <div class="row" style="margin-bottom:16px">
+        <div>
+          <h1>🏆 Bình chọn lãnh đạo</h1>
+          <p class="sub" style="margin:0">Trạng thái: <span id="status" class="status"></span> · <span id="voteCount">0</span> phiếu</p>
+        </div>
+        <span class="spacer"></span>
+        <button class="ghost" id="showQr">Chiếu mã QR</button>
+        <button class="ghost" id="logout">Đăng xuất</button>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <button id="btnOpen">▶ Mở bình chọn</button>
+          <button id="btnClose" class="ghost">⏸ Khoá bình chọn</button>
+          <button id="btnReveal" class="ghost">📣 Công bố kết quả</button>
+          <button id="btnHide" class="ghost">🙈 Ẩn kết quả</button>
+          <span class="spacer"></span>
+          <button id="btnReset" class="danger">🗑 Xoá toàn bộ phiếu</button>
+        </div>
+        <div id="ctrlMsg" class="msg"></div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h2 class="h2">📊 Kết quả bình chọn (trực tiếp)</h2>
+          <div id="bars"></div>
+        </div>
+        <div class="card">
+          <h2 class="h2">🏅 Người chiến thắng (tạm tính)</h2>
+          <div id="winners"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="h2">📋 Bảng xếp hạng dự đoán</h2>
+        <div style="overflow-x:auto">
+          <table class="tbl">
+            <thead><tr><th>#</th><th>Người chơi</th><th>Chọn</th><th>Đoán</th><th>Thực tế</th><th>Lệch</th><th>Lúc</th><th></th></tr></thead>
+            <tbody id="tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="qrModal" class="qr-modal hidden">
+    <h2>Quét mã để bình chọn</h2>
+    <div id="qrBig"></div>
+    <div class="qr-url" id="qrUrl"></div>
+    <p style="color:#aaa">Bấm vào bất kỳ đâu để đóng</p>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, doc, onSnapshot, setDoc, deleteDoc, writeBatch, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { firebaseConfig } from "./firebase-config.js?v=4";
+    import { findPerson } from "./people.js?v=4";
+    import { computeResults, renderBars, renderWinners, nameOf } from "./game-common.js?v=4";
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const $ = (id) => document.getElementById(id);
+    const stateRef = doc(db, "game", "state");
+    const resultsRef = doc(db, "game", "results");
+
+    let votes = [], state = {}, unsubs = [];
+
+    // ---- Auth ----
+    $("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("loginMsg").classList.remove("show");
+      try {
+        await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value);
+      } catch {
+        $("loginMsg").textContent = "Sai email hoặc mật khẩu.";
+        $("loginMsg").classList.add("show");
+      }
+    });
+    $("logout").onclick = () => signOut(auth);
+
+    onAuthStateChanged(auth, (user) => {
+      unsubs.forEach((f) => f()); unsubs = [];
+      $("loginView").classList.toggle("hidden", !!user);
+      $("adminView").classList.toggle("hidden", !user);
+      if (!user) return;
+      unsubs.push(onSnapshot(stateRef, (s) => { state = s.data() || {}; render(); }));
+      unsubs.push(onSnapshot(collection(db, "votes"), (snap) => {
+        votes = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+        render();
+      }, (err) => {
+        console.error(err);
+        flash("err", "Tài khoản này không có quyền admin.");
+      }));
+    });
+
+    // ---- Render ----
+    function flash(type, text) {
+      const m = $("ctrlMsg");
+      m.className = `msg show ${type}`;
+      m.textContent = text;
+    }
+
+    function render() {
+      const st = state.revealed ? ["Đã công bố", "s-rev"] : state.open ? ["Đang mở", "s-open"]
+        : state.closed ? ["Đã khoá", "s-closed"] : ["Chưa mở", "s-idle"];
+      $("status").textContent = st[0];
+      $("status").className = "status " + st[1];
+      $("voteCount").textContent = votes.length;
+
+      const r = computeResults(votes);
+      renderBars($("bars"), r.counts, r.total);
+      renderWinners($("winners"), r.winners.map((w) => ({ ...w, name: nameOf(w.email) })));
+
+      const tb = $("tbody");
+      tb.replaceChildren();
+      r.ranked.forEach((v, i) => {
+        const p = findPerson(v.leader);
+        const tr = document.createElement("tr");
+        if (v.diff === r.ranked[0].diff) tr.className = "win";
+        const time = v.updatedAt?.toDate?.().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) ?? "";
+        tr.innerHTML = `<td>${i + 1}</td><td class="nm"></td>
+          <td><span style="color:${p.color};font-weight:600">${p.icon} ${p.name}</span></td>
+          <td>${v.guess}</td><td>${v.actual}</td><td><strong>${v.diff}</strong></td><td class="q-meta">${time}</td>
+          <td><button class="danger small">Xoá</button></td>`;
+        tr.querySelector(".nm").textContent = v.email;
+        tr.querySelector("button").onclick = () =>
+          confirm(`Xoá phiếu của ${v.email}?`) && deleteDoc(doc(db, "votes", v.uid));
+        tb.append(tr);
+      });
+      if (!r.ranked.length) tb.innerHTML = `<tr><td colspan="8" class="empty">Chưa có phiếu nào.</td></tr>`;
+    }
+
+    // ---- Điều khiển ----
+    async function run(fn, okText) {
+      try { await fn(); flash("ok", okText); }
+      catch (e) { console.error(e); flash("err", "Lỗi: " + (e.code || e.message)); }
+    }
+
+    $("btnOpen").onclick = () => run(async () => {
+      await deleteDoc(resultsRef);
+      await setDoc(stateRef, { open: true, closed: false, revealed: false });
+    }, "Đã mở bình chọn. Người chơi có thể vào bình chọn.");
+
+    $("btnClose").onclick = () => run(
+      () => setDoc(stateRef, { open: false, closed: true, revealed: false }),
+      "Đã khoá bình chọn. Không ai sửa được nữa.");
+
+    $("btnReveal").onclick = () => {
+      if (!confirm("Khoá bình chọn và công bố kết quả cho mọi người?")) return;
+      run(async () => {
+        await setDoc(stateRef, { open: false, closed: true, revealed: false });
+        const r = computeResults(votes);
+        await setDoc(resultsRef, {
+          counts: r.counts,
+          total: r.total,
+          winners: r.winners.map((w) => ({ uid: w.uid, name: nameOf(w.email), leader: w.leader, guess: w.guess, actual: w.actual, diff: w.diff })),
+          revealedAt: serverTimestamp(),
+        });
+        await setDoc(stateRef, { open: false, closed: true, revealed: true });
+      }, "Đã công bố! Người chơi sẽ thấy kết quả ngay trên điện thoại.");
+    };
+
+    $("btnHide").onclick = () => run(async () => {
+      await setDoc(stateRef, { open: false, closed: true, revealed: false });
+      await deleteDoc(resultsRef);
+    }, "Đã ẩn kết quả.");
+
+    $("btnReset").onclick = () => {
+      if (!confirm("Xoá TOÀN BỘ phiếu bình chọn và đưa game về trạng thái chưa mở? Không hoàn tác được.")) return;
+      run(async () => {
+        const snap = await getDocs(collection(db, "votes"));
+        for (let i = 0; i < snap.docs.length; i += 400) {
+          const b = writeBatch(db);
+          snap.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref));
+          await b.commit();
+        }
+        await deleteDoc(resultsRef);
+        await setDoc(stateRef, { open: false, closed: false, revealed: false });
+      }, "Đã xoá toàn bộ phiếu.");
+    };
+
+    // ---- QR ----
+    const gameUrl = new URL("game.html", location.href).href;
+    $("qrUrl").textContent = gameUrl;
+    let qrMade = false;
+    $("showQr").onclick = () => {
+      if (!qrMade) {
+        const size = Math.min(window.innerWidth, window.innerHeight) * 0.6;
+        new QRCode($("qrBig"), { text: gameUrl, width: size, height: size });
+        qrMade = true;
+      }
+      $("qrModal").classList.remove("hidden");
+    };
+    $("qrModal").onclick = () => $("qrModal").classList.add("hidden");
+  </script>
+</body>
+</html>

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bình chọn Lãnh đạo được yêu thích nhất</title>
+  <link rel="stylesheet" href="style.css?v=4">
+</head>
+<body>
+  <main class="container">
+    <h1>🏆 Lãnh đạo được yêu thích nhất</h1>
+    <p class="sub">Chọn người bạn yêu thích và đoán xem có bao nhiêu người cùng ý với bạn!</p>
+
+    <!-- Đăng nhập -->
+    <form id="loginView" class="card hidden" style="max-width:420px">
+      <label for="email">Email công ty</label>
+      <input id="email" type="email" required autocomplete="username" placeholder="ten@wanekfurniture.com">
+      <label for="pin">Mã đăng nhập (4 ký tự)</label>
+      <input id="pin" type="password" required autocomplete="current-password" placeholder="••••">
+      <div style="margin-top:16px"><button type="submit" id="loginBtn">Vào chơi</button></div>
+      <div id="loginMsg" class="msg err"></div>
+    </form>
+
+    <!-- Đã đăng nhập -->
+    <section id="appView" class="hidden">
+      <div class="row" style="margin-bottom:12px">
+        <span class="q-meta">Xin chào <strong id="who"></strong></span>
+        <span class="spacer"></span>
+        <button class="ghost small" id="logout">Đăng xuất</button>
+      </div>
+
+      <!-- Chưa mở -->
+      <div id="waitView" class="card hidden empty">
+        <div style="font-size:2.5rem">⏳</div>
+        <p id="waitText">Bình chọn chưa mở, đợi MC hô bắt đầu nhé!</p>
+        <div id="myVoteSummary"></div>
+      </div>
+
+      <!-- Đang mở: bình chọn -->
+      <form id="voteView" class="card hidden">
+        <label>1. Bạn yêu thích lãnh đạo nào nhất?</label>
+        <div class="people" id="people"></div>
+
+        <label for="guess">2. Bạn đoán có bao nhiêu người <u>(tính cả bạn)</u> chọn giống bạn?</label>
+        <input id="guess" type="number" inputmode="numeric" min="1" max="1000" required placeholder="Ví dụ: 12" style="max-width:200px">
+        <p class="q-meta" style="margin:6px 0 0">Ai đoán đúng con số sẽ thắng. Nếu không ai đúng, người đoán gần nhất thắng.</p>
+
+        <div class="row" style="margin-top:16px">
+          <button type="submit" id="voteBtn">Gửi bình chọn</button>
+        </div>
+        <div id="voteMsg" class="msg"></div>
+      </form>
+
+      <!-- Kết quả -->
+      <section id="resultView" class="hidden">
+        <div id="myResult" class="card result-hero"></div>
+        <div class="card">
+          <h2 class="h2">🏅 Người chiến thắng</h2>
+          <div id="winners"></div>
+        </div>
+        <div class="card">
+          <h2 class="h2">📊 Kết quả bình chọn</h2>
+          <div id="bars"></div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, doc, onSnapshot, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { firebaseConfig } from "./firebase-config.js?v=4";
+    import { PEOPLE, findPerson } from "./people.js?v=4";
+    import { renderBars, renderWinners, PIN_SUFFIX } from "./game-common.js?v=4";
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const $ = (id) => document.getElementById(id);
+    const show = (id, on) => $(id).classList.toggle("hidden", !on);
+
+    // ---- Đăng nhập: mã 4 ký tự + đuôi cố định (Firebase yêu cầu mật khẩu ≥ 6 ký tự) ----
+    $("loginView").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = $("email").value.trim().toLowerCase();
+      const raw = $("pin").value.trim();
+      const pw = raw.length === 4 ? raw.toLowerCase() + PIN_SUFFIX : raw;
+      $("loginBtn").disabled = true;
+      $("loginMsg").classList.remove("show");
+      try {
+        await signInWithEmailAndPassword(auth, email, pw);
+      } catch (err) {
+        const tooMany = err.code === "auth/too-many-requests";
+        $("loginMsg").textContent = tooMany ? "Nhập sai nhiều lần, đợi vài phút rồi thử lại." : "Sai email hoặc mã đăng nhập.";
+        $("loginMsg").classList.add("show");
+      } finally {
+        $("loginBtn").disabled = false;
+      }
+    });
+    $("logout").onclick = () => signOut(auth);
+
+    // ---- Chọn lãnh đạo ----
+    let selected = "";
+    function buildPeople() {
+      $("people").replaceChildren();
+      for (const p of PEOPLE) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "person" + (p.id === selected ? " selected" : "");
+        b.style.setProperty("--pc", p.color);
+        b.innerHTML = `<span class="avatar" style="background:${p.bg}">${p.icon}</span>
+          <span class="pinfo"><span class="nm"></span><span class="tt"></span></span><span class="check">✓</span>`;
+        b.querySelector(".nm").textContent = p.name;
+        b.querySelector(".tt").textContent = p.title;
+        b.onclick = () => { selected = p.id; buildPeople(); };
+        $("people").append(b);
+      }
+    }
+
+    // ---- Trạng thái realtime ----
+    let user = null, state = {}, myVote = null, results = null;
+    let unsubs = [];
+
+    function voteSummary() {
+      if (!myVote) return "";
+      const p = findPerson(myVote.leader);
+      return `<p>Bạn đã chọn <strong style="color:${p.color}">${p.icon} ${p.name}</strong> và đoán <strong>${myVote.guess}</strong> người.</p>`;
+    }
+
+    function render() {
+      if (!user) return;
+      const revealed = state.revealed && results;
+      show("resultView", !!revealed);
+      show("voteView", !revealed && !!state.open);
+      show("waitView", !revealed && !state.open);
+
+      if (revealed) return renderResults();
+      if (state.open) {
+        if (myVote && !$("voteView").dataset.filled) {
+          selected = myVote.leader;
+          $("guess").value = myVote.guess;
+          $("voteBtn").textContent = "Cập nhật bình chọn";
+          $("voteView").dataset.filled = "1";
+        }
+        buildPeople();
+      } else {
+        $("waitText").textContent = state.closed
+          ? "Đã khoá bình chọn. Chờ công bố kết quả nhé! 🥁"
+          : "Bình chọn chưa mở, đợi MC hô bắt đầu nhé!";
+        $("myVoteSummary").innerHTML = voteSummary();
+      }
+    }
+
+    function renderResults() {
+      renderBars($("bars"), results.counts || {}, results.total || 0);
+      renderWinners($("winners"), results.winners || []);
+
+      const box = $("myResult");
+      if (!myVote) {
+        box.innerHTML = `<div style="font-size:2.5rem">🙈</div><p>Bạn chưa tham gia bình chọn lần này.</p>`;
+        return;
+      }
+      const p = findPerson(myVote.leader);
+      const actual = (results.counts || {})[myVote.leader] || 0;
+      const diff = Math.abs(actual - myVote.guess);
+      const iWon = (results.winners || []).some((w) => w.uid === user.uid);
+      box.innerHTML = `
+        <div style="font-size:3rem">${iWon ? "🎉" : diff === 0 ? "🎯" : "💪"}</div>
+        <h2 class="h2" style="margin:4px 0">${iWon ? "Chúc mừng, bạn là người chiến thắng!" : "Cảm ơn bạn đã tham gia!"}</h2>
+        <p style="margin:8px 0 0">Bạn chọn <strong style="color:${p.color}">${p.icon} ${p.name}</strong>.
+        Bạn đoán <strong>${myVote.guess}</strong>, thực tế có <strong>${actual}</strong> người chọn giống bạn
+        (${diff === 0 ? "đoán chính xác!" : `lệch ${diff}`}).</p>`;
+    }
+
+    $("voteView").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = $("voteMsg");
+      const guess = parseInt($("guess").value, 10);
+      if (!selected) { msg.className = "msg show err"; msg.textContent = "Bạn chưa chọn lãnh đạo nào."; return; }
+      if (!Number.isInteger(guess) || guess < 1 || guess > 1000) { msg.className = "msg show err"; msg.textContent = "Số đoán phải từ 1 đến 1000."; return; }
+      $("voteBtn").disabled = true;
+      try {
+        await setDoc(doc(db, "votes", user.uid), {
+          email: user.email, leader: selected, guess, updatedAt: serverTimestamp(),
+        });
+        msg.className = "msg show ok";
+        msg.textContent = "Đã ghi nhận! Bạn vẫn có thể sửa cho tới khi bình chọn khoá.";
+        $("voteBtn").textContent = "Cập nhật bình chọn";
+      } catch (err) {
+        console.error(err);
+        msg.className = "msg show err";
+        msg.textContent = "Gửi không được — có thể bình chọn đã khoá.";
+      } finally {
+        $("voteBtn").disabled = false;
+      }
+    });
+
+    onAuthStateChanged(auth, (u) => {
+      user = u;
+      unsubs.forEach((f) => f()); unsubs = [];
+      show("loginView", !u);
+      show("appView", !!u);
+      if (!u) return;
+      $("who").textContent = u.email;
+      delete $("voteView").dataset.filled;
+      unsubs.push(onSnapshot(doc(db, "game", "state"), (s) => { state = s.data() || {}; render(); }, () => {}));
+      unsubs.push(onSnapshot(doc(db, "votes", u.uid), (s) => { myVote = s.exists() ? s.data() : null; render(); }, () => {}));
+      unsubs.push(onSnapshot(doc(db, "game", "results"), (s) => { results = s.exists() ? s.data() : null; render(); }, () => {}));
+    });
+  </script>
+</body>
+</html>
