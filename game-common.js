@@ -1,4 +1,4 @@
-import { PEOPLE, findPerson } from "./people.js?v=4";
+import { PEOPLE, findPerson } from "./people.js?v=5";
 
 // Firebase bắt mật khẩu >= 6 ký tự, nên mã 4 ký tự được nối thêm đuôi này.
 export const PIN_SUFFIX = "#GR9vote";

@@ -5,7 +5,7 @@ export const PEOPLE = [
   { id: "jack",     name: "Jack Trần",      title: "Giám sát Quản trị mạng",                    icon: "🌐", color: "#0f766e", bg: "linear-gradient(135deg,#99f6e4,#14b8a6)" },
   { id: "jackson",  name: "Jackson Trương", title: "Giám sát Hỗ trợ kỹ thuật",                  icon: "🛠️", color: "#9a3412", bg: "linear-gradient(135deg,#fed7aa,#f97316)" },
   { id: "leo",      name: "Leo Lê",         title: "Phó phòng CNTT · Phần mềm",                 icon: "💻", color: "#6b21a8", bg: "linear-gradient(135deg,#e9d5ff,#a855f7)" },
-  { id: "alax",     name: "Alax Nguyễn",    title: "Trưởng nhóm Kỹ thuật AI",                   icon: "🤖", color: "#be185d", bg: "linear-gradient(135deg,#fbcfe8,#ec4899)" },
+  { id: "alax",     name: "Alex Nguyễn",    title: "Trưởng nhóm Kỹ thuật AI",                   icon: "🤖", color: "#be185d", bg: "linear-gradient(135deg,#fbcfe8,#ec4899)" },
 ];
 
 export const ANYONE = { id: "", name: "Ai cũng được", title: "Ban lãnh đạo IT", icon: "🙋", color: "#374151", bg: "linear-gradient(135deg,#e5e7eb,#9ca3af)" };
