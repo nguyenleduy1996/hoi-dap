@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bình chọn Lãnh đạo được yêu thích nhất</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <main class="container">
@@ -69,14 +69,15 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-    import { getFirestore, doc, onSnapshot, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-    import { firebaseConfig } from "./firebase-config.js?v=5";
-    import { PEOPLE, findPerson } from "./people.js?v=5";
-    import { renderBars, renderWinners, PIN_SUFFIX } from "./game-common.js?v=5";
+    import { initializeFirestore, doc, onSnapshot, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { firebaseConfig } from "./firebase-config.js?v=6";
+    import { PEOPLE, findPerson } from "./people.js?v=6";
+    import { renderBars, renderWinners, PIN_SUFFIX } from "./game-common.js?v=6";
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
-    const db = getFirestore(app);
+    // Long-polling: ổn định hơn qua proxy / mạng công ty / 4G
+    const db = initializeFirestore(app, { experimentalForceLongPolling: true });
     const $ = (id) => document.getElementById(id);
     const show = (id, on) => $(id).classList.toggle("hidden", !on);
 
@@ -204,10 +205,31 @@
       if (!u) return;
       $("who").textContent = u.email;
       delete $("voteView").dataset.filled;
-      unsubs.push(onSnapshot(doc(db, "game", "state"), (s) => { state = s.data() || {}; render(); }, () => {}));
-      unsubs.push(onSnapshot(doc(db, "votes", u.uid), (s) => { myVote = s.exists() ? s.data() : null; render(); }, () => {}));
-      unsubs.push(onSnapshot(doc(db, "game", "results"), (s) => { results = s.exists() ? s.data() : null; render(); }, () => {}));
+      watch(doc(db, "game", "state"), (s) => { state = s.data() || {}; });
+      watch(doc(db, "votes", u.uid), (s) => { myVote = s.exists() ? s.data() : null; });
+      watch(doc(db, "game", "results"), (s) => { results = s.exists() ? s.data() : null; });
     });
+
+    // Lắng nghe realtime; nếu kết nối lỗi thì tự đăng ký lại sau 2 giây
+    function watch(ref, apply) {
+      let unsub = null, stopped = false, timer = null;
+      const start = () => {
+        unsub = onSnapshot(ref, (s) => { apply(s); render(); }, (err) => {
+          console.warn("Mất kết nối, thử lại...", err.code);
+          if (!stopped) timer = setTimeout(start, 2000);
+        });
+      };
+      start();
+      const entry = () => { stopped = true; clearTimeout(timer); unsub && unsub(); };
+      entry.refresh = () => getDoc(ref).then((s) => { apply(s); render(); }).catch(() => {});
+      unsubs.push(entry);
+    }
+
+    // Quay lại tab / mở màn hình điện thoại → tải lại trạng thái ngay
+    const refreshAll = () => { if (user) unsubs.forEach((f) => f.refresh && f.refresh()); };
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAll(); });
+    window.addEventListener("focus", refreshAll);
+    window.addEventListener("online", refreshAll);
   </script>
 </body>
 </html>
