@@ -42,5 +42,20 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       allow delete: if isAdmin();
     }
+
+    // ---- Giải Phong cách ----
+    // Ứng viên nằm ở game/styleCandidates (admin nạp), trạng thái ở game/styleState
+    match /styleVotes/{uid} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && get(/databases/$(database)/documents/game/styleState).data.open == true
+        && request.resource.data.keys().hasOnly(['email', 'pick', 'updatedAt'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.pick is string
+        && request.resource.data.pick != request.auth.token.email.lower()
+        && request.resource.data.pick in get(/databases/$(database)/documents/game/styleCandidates).data.ids
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
   }
 }

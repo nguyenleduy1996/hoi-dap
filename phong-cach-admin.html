@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Admin – Giải Phong cách</title>
+  <link rel="stylesheet" href="style.css?v=7">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+  <main class="container wide">
+    <section id="loginView" class="hidden">
+      <h1>Admin Giải Phong cách</h1>
+      <p class="sub">Đăng nhập bằng tài khoản admin.</p>
+      <form id="loginForm" class="card" style="max-width:400px">
+        <label for="email">Email</label>
+        <input id="email" type="email" required autocomplete="username">
+        <label for="password">Mật khẩu</label>
+        <input id="password" type="password" required autocomplete="current-password">
+        <div style="margin-top:16px"><button type="submit">Đăng nhập</button></div>
+        <div id="loginMsg" class="msg err"></div>
+      </form>
+    </section>
+
+    <section id="adminView" class="hidden">
+      <div class="row" style="margin-bottom:16px">
+        <div>
+          <h1>✨ Giải Phong cách</h1>
+          <p class="sub" style="margin:0">Trạng thái: <span id="status" class="status"></span> · <span id="voteCount">0</span> phiếu · <span id="candCount">0</span> ứng viên</p>
+        </div>
+        <span class="spacer"></span>
+        <a class="nav-link" href="game-admin.html">🏆 Game lãnh đạo</a>
+        <button class="ghost" id="showQr">Chiếu mã QR</button>
+        <button class="ghost" id="logout">Đăng xuất</button>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <button id="btnOpen">▶ Mở bình chọn</button>
+          <button id="btnClose" class="ghost">⏸ Khoá bình chọn</button>
+          <button id="btnReveal" class="ghost">📣 Công bố kết quả</button>
+          <button id="btnHide" class="ghost">🙈 Ẩn kết quả</button>
+          <span class="spacer"></span>
+          <button id="btnReset" class="danger">🗑 Xoá toàn bộ phiếu</button>
+        </div>
+        <div id="ctrlMsg" class="msg"></div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h2 class="h2">👑 Dẫn đầu (tạm tính)</h2>
+          <div id="winners"></div>
+        </div>
+        <div class="card">
+          <h2 class="h2">📊 Top 10 (trực tiếp)</h2>
+          <div id="bars"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="h2">📋 Toàn bộ phiếu</h2>
+        <div style="overflow-x:auto">
+          <table class="tbl">
+            <thead><tr><th>#</th><th>Người bầu</th><th>Bầu cho</th><th>Lúc</th><th></th></tr></thead>
+            <tbody id="tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <details class="card" id="candBox">
+        <summary style="cursor:pointer;font-weight:700">👥 Danh sách ứng viên (<span id="candCount2">0</span> người) — bấm để xem / nạp lại</summary>
+        <p class="q-meta">Dán từ Excel, mỗi dòng: <code>email</code> + <code>tab</code> + <code>họ tên</code>. Dòng tiêu đề sẽ tự bỏ qua. Nạp lại sẽ <strong>thay thế</strong> toàn bộ danh sách cũ (phiếu đã bầu vẫn giữ).</p>
+        <textarea id="candText" style="min-height:200px;font-family:monospace;font-size:.85rem" placeholder="Email&#9;NameEnglish&#10;ten@wanekfurniture.com&#9;HO TEN"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button id="btnPreview" class="ghost">Xem trước</button>
+          <button id="btnSaveCand">💾 Lưu danh sách</button>
+        </div>
+        <div id="candMsg" class="msg"></div>
+        <div id="candPreview" class="people compact" style="margin-top:12px"></div>
+      </details>
+    </section>
+  </main>
+
+  <div id="qrModal" class="qr-modal hidden">
+    <h2>Quét mã để bình chọn Giải Phong cách</h2>
+    <div id="qrBig"></div>
+    <div class="qr-url" id="qrUrl"></div>
+    <p style="color:#aaa">Bấm vào bất kỳ đâu để đóng</p>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { initializeFirestore, collection, doc, onSnapshot, setDoc, deleteDoc, writeBatch, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { firebaseConfig } from "./firebase-config.js?v=6";
+    import { avatarHtml, parseCandidates, computeStyleResults, renderStyleBars, renderStyleWinners } from "./style-common.js?v=1";
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = initializeFirestore(app, { experimentalForceLongPolling: true });
+    const $ = (id) => document.getElementById(id);
+    const stateRef = doc(db, "game", "styleState");
+    const resultsRef = doc(db, "game", "styleResults");
+    const candRef = doc(db, "game", "styleCandidates");
+
+    let votes = [], state = {}, candidates = [], unsubs = [];
+
+    // ---- Auth ----
+    $("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("loginMsg").classList.remove("show");
+      try {
+        await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value);
+      } catch {
+        $("loginMsg").textContent = "Sai email hoặc mật khẩu.";
+        $("loginMsg").classList.add("show");
+      }
+    });
+    $("logout").onclick = () => signOut(auth);
+
+    onAuthStateChanged(auth, (user) => {
+      unsubs.forEach((f) => f()); unsubs = [];
+      $("loginView").classList.toggle("hidden", !!user);
+      $("adminView").classList.toggle("hidden", !user);
+      if (!user) return;
+      unsubs.push(onSnapshot(stateRef, (s) => { state = s.data() || {}; render(); }));
+      unsubs.push(onSnapshot(candRef, (s) => {
+        candidates = s.exists() ? s.data().list || [] : [];
+        if (!candidates.length) $("candBox").open = true;
+        render();
+      }));
+      unsubs.push(onSnapshot(collection(db, "styleVotes"), (snap) => {
+        votes = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+        render();
+      }, (err) => {
+        console.error(err);
+        flash("err", "Tài khoản này không có quyền admin (hoặc chưa cập nhật Firestore rules).");
+      }));
+    });
+
+    function flash(type, text, id = "ctrlMsg") {
+      const m = $(id);
+      m.className = `msg show ${type}`;
+      m.textContent = text;
+    }
+
+    // ---- Render ----
+    function render() {
+      const st = state.revealed ? ["Đã công bố", "s-rev"] : state.open ? ["Đang mở", "s-open"]
+        : state.closed ? ["Đã khoá", "s-closed"] : ["Chưa mở", "s-idle"];
+      $("status").textContent = st[0];
+      $("status").className = "status " + st[1];
+      $("voteCount").textContent = votes.length;
+      $("candCount").textContent = $("candCount2").textContent = candidates.length;
+
+      const r = computeStyleResults(votes, candidates);
+      renderStyleWinners($("winners"), r.winners);
+      renderStyleBars($("bars"), r.ranking, r.total);
+
+      const names = Object.fromEntries(candidates.map((c) => [c.id, c.name]));
+      const tb = $("tbody");
+      tb.replaceChildren();
+      [...votes]
+        .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0))
+        .forEach((v, i) => {
+          const tr = document.createElement("tr");
+          const time = v.updatedAt?.toDate?.().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) ?? "";
+          tr.innerHTML = `<td>${i + 1}</td><td class="nm"></td><td class="pk" style="font-weight:600"></td>
+            <td class="q-meta">${time}</td><td><button class="danger small">Xoá</button></td>`;
+          tr.querySelector(".nm").textContent = v.email;
+          tr.querySelector(".pk").textContent = names[v.pick] || `${v.pick} (không có trong danh sách)`;
+          tr.querySelector("button").onclick = () =>
+            confirm(`Xoá phiếu của ${v.email}?`) && deleteDoc(doc(db, "styleVotes", v.uid));
+          tb.append(tr);
+        });
+      if (!votes.length) tb.innerHTML = `<tr><td colspan="5" class="empty">Chưa có phiếu nào.</td></tr>`;
+
+      if (!$("candText").value && candidates.length) {
+        $("candText").value = candidates.map((c) => `${c.id}\t${c.name}`).join("\n");
+        preview(candidates);
+      }
+    }
+
+    // ---- Danh sách ứng viên ----
+    function preview(list) {
+      const box = $("candPreview");
+      box.replaceChildren();
+      for (const c of list) {
+        const d = document.createElement("div");
+        d.className = "person";
+        d.style.cssText = "display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:12px;padding:8px 10px;background:#fff";
+        d.innerHTML = `${avatarHtml(c)}<span class="pinfo"><span class="nm"></span><span class="tt"></span></span>`;
+        d.querySelector(".nm").textContent = c.name;
+        d.querySelector(".tt").textContent = c.id;
+        box.append(d);
+      }
+    }
+
+    function readList() {
+      const { list, bad } = parseCandidates($("candText").value);
+      preview(list);
+      if (!list.length) { flash("err", "Không đọc được dòng nào có email + họ tên.", "candMsg"); return null; }
+      flash(bad.length ? "err" : "ok",
+        `Đọc được ${list.length} người.` + (bad.length ? ` Bỏ qua ${bad.length} dòng thiếu họ tên: ${bad.join(", ")}` : ""), "candMsg");
+      return list;
+    }
+    $("btnPreview").onclick = readList;
+    $("btnSaveCand").onclick = async () => {
+      const list = readList();
+      if (!list) return;
+      if (!confirm(`Lưu ${list.length} ứng viên, thay thế danh sách hiện tại?`)) return;
+      try {
+        await setDoc(candRef, { list, ids: list.map((c) => c.id), updatedAt: serverTimestamp() });
+        flash("ok", `Đã lưu ${list.length} ứng viên.`, "candMsg");
+      } catch (e) {
+        console.error(e);
+        flash("err", "Lỗi: " + (e.code || e.message), "candMsg");
+      }
+    };
+
+    // ---- Điều khiển ----
+    async function run(fn, okText) {
+      try { await fn(); flash("ok", okText); }
+      catch (e) { console.error(e); flash("err", "Lỗi: " + (e.code || e.message)); }
+    }
+
+    $("btnOpen").onclick = () => {
+      if (!candidates.length) return flash("err", "Chưa có danh sách ứng viên — nạp ở phần cuối trang trước đã.");
+      run(async () => {
+        await deleteDoc(resultsRef);
+        await setDoc(stateRef, { open: true, closed: false, revealed: false });
+      }, "Đã mở bình chọn.");
+    };
+
+    $("btnClose").onclick = () => run(
+      () => setDoc(stateRef, { open: false, closed: true, revealed: false }),
+      "Đã khoá bình chọn. Không ai sửa được nữa.");
+
+    $("btnReveal").onclick = () => {
+      if (!confirm("Khoá bình chọn và công bố kết quả cho mọi người?")) return;
+      run(async () => {
+        await setDoc(stateRef, { open: false, closed: true, revealed: false });
+        const r = computeStyleResults(votes, candidates);
+        // Công bố top 10 + người thắng (id, tên, số phiếu), không kèm ai bầu cho ai
+        const strip = (x) => ({ id: x.id, name: x.name, n: x.n });
+        await setDoc(resultsRef, {
+          total: r.total,
+          ranking: r.ranking.slice(0, 10).map(strip),
+          winners: r.winners.map(strip),
+          revealedAt: serverTimestamp(),
+        });
+        await setDoc(stateRef, { open: false, closed: true, revealed: true });
+      }, "Đã công bố! Mọi người sẽ thấy kết quả ngay trên điện thoại.");
+    };
+
+    $("btnHide").onclick = () => run(async () => {
+      await setDoc(stateRef, { open: false, closed: true, revealed: false });
+      await deleteDoc(resultsRef);
+    }, "Đã ẩn kết quả.");
+
+    $("btnReset").onclick = () => {
+      if (!confirm("Xoá TOÀN BỘ phiếu Giải Phong cách và đưa về trạng thái chưa mở? Không hoàn tác được.")) return;
+      run(async () => {
+        const snap = await getDocs(collection(db, "styleVotes"));
+        for (let i = 0; i < snap.docs.length; i += 400) {
+          const b = writeBatch(db);
+          snap.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref));
+          await b.commit();
+        }
+        await deleteDoc(resultsRef);
+        await setDoc(stateRef, { open: false, closed: false, revealed: false });
+      }, "Đã xoá toàn bộ phiếu.");
+    };
+
+    // ---- QR ----
+    const gameUrl = new URL("phong-cach.html", location.href).href;
+    $("qrUrl").textContent = gameUrl;
+    let qrMade = false;
+    $("showQr").onclick = () => {
+      if (!qrMade) {
+        const size = Math.min(window.innerWidth, window.innerHeight) * 0.6;
+        new QRCode($("qrBig"), { text: gameUrl, width: size, height: size });
+        qrMade = true;
+      }
+      $("qrModal").classList.remove("hidden");
+    };
+    $("qrModal").onclick = () => $("qrModal").classList.add("hidden");
+  </script>
+</body>
+</html>
