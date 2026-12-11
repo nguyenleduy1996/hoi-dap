@@ -21,7 +21,7 @@
       <form id="loginForm" class="card" style="max-width:400px">
         <label for="email">Email</label>
         <input id="email" type="email" required autocomplete="username">
-        <label for="password">Mật khẩu</label>
+        <label for="password">Mật khẩu / mã đăng nhập</label>
         <input id="password" type="password" required autocomplete="current-password">
         <div style="margin-top:16px"><button type="submit">Đăng nhập</button></div>
         <div id="loginMsg" class="msg err"></div>
@@ -87,7 +87,7 @@
     import { initializeFirestore, collection, doc, onSnapshot, setDoc, deleteDoc, writeBatch, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { firebaseConfig } from "./firebase-config.js?v=6";
     import { findPerson } from "./people.js?v=7";
-    import { computeResults, renderBars, renderWinners, nameOf } from "./game-common.js?v=7";
+    import { computeResults, renderBars, renderWinners, nameOf, PIN_SUFFIX } from "./game-common.js?v=7";
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
@@ -103,7 +103,10 @@
       e.preventDefault();
       $("loginMsg").classList.remove("show");
       try {
-        await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value);
+        const raw = $("password").value;
+        // Mã 4 ký tự (như người chơi) thì nối đuôi; mật khẩu đầy đủ thì giữ nguyên
+        const pw = raw.trim().length === 4 ? raw.trim().toLowerCase() + PIN_SUFFIX : raw;
+        await signInWithEmailAndPassword(auth, $("email").value.trim().toLowerCase(), pw);
       } catch {
         $("loginMsg").textContent = "Sai email hoặc mật khẩu.";
         $("loginMsg").classList.add("show");
