@@ -35,7 +35,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/game/state).data.open == true
         && request.resource.data.keys().hasOnly(['email', 'leader', 'guess', 'updatedAt'])
         && request.resource.data.email == request.auth.token.email
-        && request.resource.data.leader in ['jonathan', 'chivas', 'jack', 'jackson', 'leo', 'alax']
+        && request.resource.data.leader in ['jonathan', 'chivas', 'jack', 'jackson', 'leo', 'alax', 'willy', 'jindo']
         && request.resource.data.guess is int
         && request.resource.data.guess >= 1
         && request.resource.data.guess <= 1000
