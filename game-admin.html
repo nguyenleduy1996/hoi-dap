@@ -5,11 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Admin – Bình chọn lãnh đạo</title>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
   <main class="container wide">
+    <nav class="admin-nav">
+      <a href="admin.html">💬 Hỏi đáp</a>
+      <a href="game-admin.html" class="active">🏆 Lãnh đạo được yêu thích</a>
+      <a href="phong-cach-admin.html">✨ Giải Phong cách</a>
+    </nav>
     <section id="loginView" class="hidden">
       <h1>Admin bình chọn</h1>
       <p class="sub">Đăng nhập bằng tài khoản admin.</p>
@@ -30,7 +35,6 @@
           <p class="sub" style="margin:0">Trạng thái: <span id="status" class="status"></span> · <span id="voteCount">0</span> phiếu</p>
         </div>
         <span class="spacer"></span>
-        <a class="nav-link" href="phong-cach-admin.html">✨ Giải Phong cách</a>
         <button class="ghost" id="showQr">Chiếu mã QR</button>
         <button class="ghost" id="logout">Đăng xuất</button>
       </div>
